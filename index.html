@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paffy Bird</title>
+    <link rel="stylesheet" href="paffy-bird.css">
+</head>
+<body>
+    <div id="gameContainer">
+        <h1>🐦 Paffy Bird</h1>
+        <div id="score">Score: 0</div>
+        <div id="highScore">High Score: 0</div>
+        <div id="coins">💰 Coins: 0</div>
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+        <div id="instructions">
+            Click or press SPACE to make Paffy fly!<br>
+            Avoid the pipes!
+        </div>
+        <button id="settingsButton" onclick="toggleBirdSelector()">Change Bird</button>
+        <button id="difficultyButton" onclick="toggleDifficultySelector()">Difficulty</button>
+        <button id="themeButton" onclick="toggleTheme()">🌙 Night</button>
+        <div id="birdSelector">
+            <h3>Choose Your Bird</h3>
+            <div id="birdOptions"></div>
+        </div>
+        <div id="difficultySelector">
+            <h3>Select Difficulty</h3>
+            <div id="difficultyOptions"></div>
+        </div>
+        <div id="gameOver">
+            <h2>Game Over!</h2>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <button onclick="resetGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
+        const coinsElement = document.getElementById('coins');
+        const gameOverDiv = document.getElementById('gameOver');
+        const finalScoreElement = document.getElementById('finalScore');
+        const birdSelectorDiv = document.getElementById('birdSelector');
+        const birdOptionsDiv = document.getElementById('birdOptions');
+        const difficultySelectorDiv = document.getElementById('difficultySelector');
+        const difficultyOptionsDiv = document.getElementById('difficultyOptions');
+
+        // Game state
+        let gameState = 'start'; // 'start', 'playing', 'gameover'
+        let score = 0;
+        let highScore = 0;
+        let frameCount = 0;
+        let coins = 0;
+        let unlockedBirds = ['bird1']; // First bird is free/unlocked by default
+        
+        // Load high score from localStorage
+        function loadHighScore() {
+            const saved = localStorage.getItem('paffyBirdHighScore');
+            if (saved) {
+                highScore = parseInt(saved, 10);
+                highScoreElement.textContent = `High Score: ${highScore}`;
+            }
+        }
+        
+        // Save high score to localStorage
+        function saveHighScore() {
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('paffyBirdHighScore', highScore.toString());
+                highScoreElement.textContent = `High Score: ${highScore}`;
+            }
+        }
+        
+        // Load selected bird from localStorage
+        function loadSelectedBird() {
+            const saved = localStorage.getItem('paffyBirdSelected');
+            if (saved) {
+                const birdType = birdTypes.find(b => b.id === saved);
+                if (birdType && !birdType.locked) {
+                    const birdIndex = birdTypes.findIndex(b => b.id === saved);
+                    if (birdIndex !== -1) {
+                        selectBird(birdIndex);
+                        return;
+                    }
+                }
+            }
+            // If saved bird is locked or doesn't exist, use first unlocked bird
+            const firstUnlockedIndex = birdTypes.findIndex(b => !b.locked);
+            if (firstUnlockedIndex !== -1) {
+                selectBird(firstUnlockedIndex);
+            }
+        }
+        
+        // Save selected bird to localStorage
+        function saveSelectedBird() {
+            localStorage.setItem('paffyBirdSelected', selectedBirdType.id);
+        }
+        
+        // Load coins from localStorage
+        function loadCoins() {
+            const saved = localStorage.getItem('paffyBirdCoins');
+            if (saved) {
+                coins = parseInt(saved, 10);
+                updateCoinsDisplay();
+            }
+        }
+        
+        // Save coins to localStorage
+        function saveCoins() {
+            localStorage.setItem('paffyBirdCoins', coins.toString());
+        }
+        
+        // Load unlocked birds from localStorage
+        function loadUnlockedBirds() {
+            const saved = localStorage.getItem('paffyBirdUnlocked');
+            if (saved) {
+                unlockedBirds = JSON.parse(saved);
+            }
+            // Update bird types locked status based on unlockedBirds
+            birdTypes.forEach(birdType => {
+                birdType.locked = !unlockedBirds.includes(birdType.id);
+            });
+            // Ensure first bird is always unlocked
+            if (birdTypes.length > 0 && !unlockedBirds.includes(birdTypes[0].id)) {
+                unlockedBirds.push(birdTypes[0].id);
+                birdTypes[0].locked = false;
+            }
+        }
+        
+        // Save unlocked birds to localStorage
+        function saveUnlockedBirds() {
+            localStorage.setItem('paffyBirdUnlocked', JSON.stringify(unlockedBirds));
+        }
+        
+        // Update coins display
+        function updateCoinsDisplay() {
+            coinsElement.textContent = `💰 Coins: ${coins}`;
+        }
+        
+        // Add coins
+        function addCoins(amount) {
+            coins += amount;
+            updateCoinsDisplay();
+            saveCoins();
+        }
+        
+        // Purchase bird
+        function purchaseBird(birdId) {
+            const birdType = birdTypes.find(b => b.id === birdId);
+            if (!birdType) return false;
+            
+            if (unlockedBirds.includes(birdId)) {
+                return true; // Already unlocked
+            }
+            
+            if (coins >= birdType.price) {
+                coins -= birdType.price;
+                unlockedBirds.push(birdId);
+                birdType.locked = false;
+                updateCoinsDisplay();
+                saveCoins();
+                saveUnlockedBirds();
+                return true;
+            }
+            
+            return false; // Not enough coins
+        }
+
+        // Bird types - you can add more bird images here
+        // To add a new bird: 
+        // 1. Place your bird image file (PNG, JPG, etc.) in the same folder as this HTML file
+        // 2. Add a new object to this array with: id, name, image (filename), color (fallback), width, height
+        // Example: { id: 'bird4', name: 'Red Bird', image: 'bird4.png', color: '#FF6B6B', width: 40, height: 30 }
+        const birdTypes = [
+            {
+                id: 'bird1',
+                name: 'Brown Bird',
+                image: 'BIRD1.png',
+                color: '#D2B48C',
+                width: 40,
+                height: 30,
+                price: 0, // Free - unlocked by default
+                locked: false
+            },
+            {
+                id: 'bird2',
+                name: 'Green Bird',
+                image: 'BIRD2.png',
+                color: '#90EE90',
+                width: 40,
+                height: 30,
+                price: 50, // Costs 50 coins
+                locked: true
+            },
+            {
+                id: 'bird2',
+                name: 'Green Bird',
+                image: 'BIRD3.png',
+                color: '#90EE90',
+                width: 40,
+                height: 30,
+                price: 50, // Costs 50 coins
+                locked: true
+            },
+            {
+                id: 'bird3',
+                name: 'Beige Bird',
+                image: 'BIRD4.png',
+                color: '#F5DEB3',
+                width: 40,
+                height: 30,
+                price: 60, // Costs 100 coins
+                locked: true
+            }
+        ];
+
+        let selectedBirdType = birdTypes[0];
+        let birdImages = {}; // Cache for loaded images
+
+        // Bird object
+        const bird = {
+            x: 100,
+            y: canvas.height / 2,
+            width: 40,
+            height: 30,
+            velocity: 0,
+            gravity: 0.5,
+            jumpPower: -8,
+            color: '#FFD700',
+            image: null
+        };
+
+        // ============================================
+        // ADD YOUR BIRD IMAGE HERE
+        // ============================================
+        // Step 1: Place your bird image file in the same folder as this HTML file
+        // Step 2: Change the filename below to match your image file
+        // Supported formats: .png, .jpg, .jpeg, .gif, .webp
+        // Example: 'bird.png', 'my-bird.jpg', 'bird-face.png', etc.
+        const BIRD_IMAGE_FILENAME = 'BIRD1.png'; // <-- CHANGE THIS to your image filename
+        
+        // Load bird face image
+        const birdFaceImage = new Image();
+        let imageLoaded = false;
+        
+        // Try loading the image with the specified filename
+        birdFaceImage.onload = () => {
+            bird.image = birdFaceImage;
+            imageLoaded = true;
+            console.log('Bird image loaded successfully!');
+        };
+        
+        birdFaceImage.onerror = () => {
+            // Try common variations if the first attempt fails
+            const baseName = BIRD_IMAGE_FILENAME.replace(/\.(png|jpg|jpeg|gif|webp)$/i, '');
+            const extensions = ['.png', '.jpg', '.jpeg', '.gif', '.webp'];
+            let attempt = 0;
+            
+            const tryNextExtension = () => {
+                if (attempt < extensions.length && !imageLoaded) {
+                    const testPath = baseName + extensions[attempt];
+                    attempt++;
+                    const testImg = new Image();
+                    testImg.onload = () => {
+                        bird.image = testImg;
+                        imageLoaded = true;
+                        console.log(`Bird image loaded: ${testPath}`);
+                    };
+                    testImg.onerror = () => {
+                        if (attempt >= extensions.length) {
+                            console.log('Bird image could not be loaded - using drawn bird instead');
+                            console.log('Make sure your image file is in the same folder as index.html');
+                        } else {
+                            tryNextExtension();
+                        }
+                    };
+                    testImg.src = testPath;
+                }
+            };
+            
+            tryNextExtension();
+        };
+        
+        birdFaceImage.src = BIRD_IMAGE_FILENAME;
+
+        // Load bird images
+        function loadBirdImages() {
+            let imagesLoaded = 0;
+            let totalImages = 0;
+            
+            birdTypes.forEach(birdType => {
+                if (birdType.image) {
+                    totalImages++;
+                    const img = new Image();
+                    img.onload = () => {
+                        birdImages[birdType.id] = img;
+                        imagesLoaded++;
+                        // Update selector when image loads
+                        if (birdSelectorDiv.style.display !== 'none') {
+                            createBirdSelector();
+                            // Restore selection
+                            const currentIndex = birdTypes.findIndex(b => b.id === selectedBirdType.id);
+                            if (currentIndex !== -1) {
+                                selectBird(currentIndex);
+                            }
+                        }
+                        // Update bird if this is the selected one
+                        if (selectedBirdType.id === birdType.id) {
+                            bird.image = img;
+                        }
+                    };
+                    img.onerror = () => {
+                        console.log(`Could not load image: ${birdType.image} - using fallback color`);
+                        imagesLoaded++;
+                    };
+                    img.src = birdType.image;
+                }
+            });
+        }
+
+        // Create bird selector UI
+        function createBirdSelector() {
+            birdOptionsDiv.innerHTML = '';
+            birdTypes.forEach((birdType, index) => {
+                const option = document.createElement('div');
+                option.className = 'bird-option';
+                option.dataset.index = index;
+                option.dataset.birdId = birdType.id;
+                
+                // Check if bird is selected
+                if (selectedBirdType && selectedBirdType.id === birdType.id) {
+                    option.classList.add('selected');
+                }
+                
+                // Add locked class if bird is locked
+                if (birdType.locked) {
+                    option.classList.add('locked');
+                }
+                
+                // Container for bird preview
+                const preview = document.createElement('div');
+                preview.className = 'bird-preview';
+                
+                if (birdType.image && birdImages[birdType.id]) {
+                    const img = document.createElement('img');
+                    img.src = birdType.image;
+                    img.alt = birdType.name;
+                    preview.appendChild(img);
+                } else {
+                    const placeholder = document.createElement('div');
+                    placeholder.className = 'bird-placeholder';
+                    placeholder.style.setProperty('--bird-color', birdType.color);
+                    preview.appendChild(placeholder);
+                }
+                
+                // Add lock overlay if locked
+                if (birdType.locked) {
+                    const lockOverlay = document.createElement('div');
+                    lockOverlay.className = 'lock-overlay';
+                    lockOverlay.innerHTML = '🔒';
+                    preview.appendChild(lockOverlay);
+                }
+                
+                option.appendChild(preview);
+                
+                // Add bird name
+                const nameLabel = document.createElement('div');
+                nameLabel.className = 'bird-name';
+                nameLabel.textContent = birdType.name;
+                option.appendChild(nameLabel);
+                
+                // Add price or unlock status
+                const priceLabel = document.createElement('div');
+                priceLabel.className = 'bird-price';
+                if (birdType.locked) {
+                    priceLabel.textContent = `💰 ${birdType.price}`;
+                    priceLabel.title = coins >= birdType.price ? 'Click to purchase' : `Need ${birdType.price - coins} more coins`;
+                } else {
+                    priceLabel.textContent = '✓ Unlocked';
+                    priceLabel.classList.add('unlocked');
+                }
+                option.appendChild(priceLabel);
+                
+                // Set title
+                if (birdType.locked) {
+                    option.title = `${birdType.name} - ${birdType.price} coins (Click to purchase)`;
+                } else {
+                    option.title = `${birdType.name} - Click to select`;
+                }
+                
+                // Handle click
+                option.onclick = () => {
+                    if (birdType.locked) {
+                        // Try to purchase
+                        if (purchaseBird(birdType.id)) {
+                            // Refresh selector after purchase
+                            createBirdSelector();
+                            selectBird(index);
+                            // Show success message
+                            showMessage(`Successfully purchased ${birdType.name}!`, 'success');
+                        } else {
+                            // Show error message
+                            showMessage(`Not enough coins! Need ${birdType.price} coins.`, 'error');
+                        }
+                    } else {
+                        selectBird(index);
+                    }
+                };
+                
+                birdOptionsDiv.appendChild(option);
+            });
+        }
+        
+        // Show message
+        function showMessage(text, type) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}`;
+            messageDiv.textContent = text;
+            messageDiv.style.position = 'fixed';
+            messageDiv.style.top = '20px';
+            messageDiv.style.left = '50%';
+            messageDiv.style.transform = 'translateX(-50%)';
+            messageDiv.style.padding = '10px 20px';
+            messageDiv.style.borderRadius = '5px';
+            messageDiv.style.color = 'white';
+            messageDiv.style.fontWeight = 'bold';
+            messageDiv.style.zIndex = '10000';
+            messageDiv.style.transition = 'opacity 0.3s';
+            messageDiv.style.backgroundColor = type === 'success' ? '#4CAF50' : '#f44336';
+            messageDiv.style.boxShadow = '0 2px 10px rgba(0,0,0,0.3)';
+            
+            document.body.appendChild(messageDiv);
+            
+            setTimeout(() => {
+                messageDiv.style.opacity = '0';
+                setTimeout(() => {
+                    document.body.removeChild(messageDiv);
+                }, 300);
+            }, 2000);
+        }
+
+        // Select bird
+        function selectBird(index) {
+            const birdType = birdTypes[index];
+            
+            // Check if bird is locked
+            if (birdType.locked) {
+                showMessage('This bird is locked! Purchase it first.', 'error');
+                return;
+            }
+            
+            selectedBirdType = birdType;
+            bird.color = selectedBirdType.color;
+            bird.width = selectedBirdType.width;
+            bird.height = selectedBirdType.height;
+            bird.image = birdImages[selectedBirdType.id] || null;
+            
+            // Update UI
+            document.querySelectorAll('.bird-option').forEach((opt) => {
+                const optBirdId = opt.dataset.birdId;
+                if (optBirdId === selectedBirdType.id) {
+                    opt.classList.add('selected');
+                } else {
+                    opt.classList.remove('selected');
+                }
+            });
+            
+            // Save selection
+            saveSelectedBird();
+        }
+
+        // Toggle bird selector
+        function toggleBirdSelector() {
+            if (gameState === 'playing') return; // Don't allow changing during gameplay
+            birdSelectorDiv.style.display = birdSelectorDiv.style.display === 'none' ? 'block' : 'none';
+            if (birdSelectorDiv.style.display === 'block') {
+                difficultySelectorDiv.style.display = 'none';
+            }
+        }
+
+        // Create difficulty selector UI
+        function createDifficultySelector() {
+            difficultyOptionsDiv.innerHTML = '';
+            Object.keys(difficulties).forEach((key) => {
+                const difficulty = difficulties[key];
+                const option = document.createElement('div');
+                option.className = 'difficulty-option';
+                option.dataset.key = key;
+                if (difficulty === selectedDifficulty) {
+                    option.classList.add('selected');
+                }
+                
+                option.textContent = difficulty.name;
+                option.title = `${difficulty.name}: Speed ${difficulty.pipeSpeed}x, Gap ${difficulty.pipeGap}px`;
+                option.onclick = () => selectDifficulty(key);
+                difficultyOptionsDiv.appendChild(option);
+            });
+        }
+        
+        // Select difficulty
+        function selectDifficulty(key) {
+            selectedDifficulty = difficulties[key];
+            applyDifficulty();
+            
+            // Update UI
+            document.querySelectorAll('.difficulty-option').forEach((opt) => {
+                if (opt.dataset.key === key) {
+                    opt.classList.add('selected');
+                } else {
+                    opt.classList.remove('selected');
+                }
+            });
+            
+            // Save selection
+            saveSelectedDifficulty();
+        }
+        
+        // Toggle difficulty selector
+        function toggleDifficultySelector() {
+            if (gameState === 'playing') return; // Don't allow changing during gameplay
+            difficultySelectorDiv.style.display = difficultySelectorDiv.style.display === 'none' ? 'block' : 'none';
+            if (difficultySelectorDiv.style.display === 'block') {
+                birdSelectorDiv.style.display = 'none';
+            }
+        }
+
+        // Difficulty settings
+        const difficulties = {
+            easy: {
+                name: 'Easy',
+                pipeSpeed: 1.5,
+                pipeGap: 250,
+                gravity: 0.4,
+                jumpPower: -9,
+                pipeSpawnRate: 150
+            },
+            normal: {
+                name: 'Normal',
+                pipeSpeed: 2,
+                pipeGap: 200,
+                gravity: 0.5,
+                jumpPower: -8,
+                pipeSpawnRate: 120
+            },
+            hard: {
+                name: 'Hard',
+                pipeSpeed: 3,
+                pipeGap: 150,
+                gravity: 0.6,
+                jumpPower: -7,
+                pipeSpawnRate: 90
+            }
+        };
+        
+        let selectedDifficulty = difficulties.normal;
+        
+        // Load selected difficulty from localStorage
+        function loadSelectedDifficulty() {
+            const saved = localStorage.getItem('paffyBirdDifficulty');
+            if (saved && difficulties[saved]) {
+                selectedDifficulty = difficulties[saved];
+                applyDifficulty();
+            }
+        }
+        
+        // Save selected difficulty to localStorage
+        function saveSelectedDifficulty() {
+            const difficultyKey = Object.keys(difficulties).find(key => difficulties[key] === selectedDifficulty);
+            if (difficultyKey) {
+                localStorage.setItem('paffyBirdDifficulty', difficultyKey);
+            }
+        }
+        
+        // Apply difficulty settings to game
+        function applyDifficulty() {
+            bird.gravity = selectedDifficulty.gravity;
+            bird.jumpPower = selectedDifficulty.jumpPower;
+            pipeGap = selectedDifficulty.pipeGap;
+            pipeSpeed = selectedDifficulty.pipeSpeed;
+            pipeSpawnRate = selectedDifficulty.pipeSpawnRate;
+        }
+
+        // Pipes array
+        const pipes = [];
+        const pipeWidth = 60;
+        let pipeGap = 200;
+        let pipeSpeed = 2;
+        let pipeSpawnRate = 120;
+
+        // Theme system (Day/Night)
+        let currentTheme = 'day'; // 'day' or 'night'
+        const stars = []; // Array to store star positions
+        
+        // Load theme from localStorage
+        function loadTheme() {
+            const saved = localStorage.getItem('paffyBirdTheme');
+            if (saved && (saved === 'day' || saved === 'night')) {
+                currentTheme = saved;
+            }
+            // Always update UI to apply theme (even if using default)
+            updateThemeUI();
+            initStars();
+        }
+        
+        // Save theme to localStorage
+        function saveTheme() {
+            localStorage.setItem('paffyBirdTheme', currentTheme);
+        }
+        
+        // Toggle theme
+        function toggleTheme() {
+            if (gameState === 'playing') return; // Don't allow changing during gameplay
+            currentTheme = currentTheme === 'day' ? 'night' : 'day';
+            updateThemeUI();
+            initStars(); // Reinitialize stars for night mode
+            // Regenerate building colors for new theme
+            buildings.forEach(building => {
+                building.color = getRandomBuildingColor();
+            });
+            saveTheme();
+        }
+        
+        // Update theme UI
+        function updateThemeUI() {
+            const themeButton = document.getElementById('themeButton');
+            if (themeButton) {
+                themeButton.textContent = currentTheme === 'day' ? '🌙 Night' : '☀️ Day';
+            }
+            // Update canvas background via CSS
+            const canvasElement = document.getElementById('gameCanvas');
+            if (currentTheme === 'night') {
+                canvasElement.style.background = 'linear-gradient(to bottom, #1a1a2e 0%, #16213e 30%, #0f3460 60%, #060b1a 100%)';
+            } else {
+                canvasElement.style.background = 'linear-gradient(to bottom, #87CEEB 0%, #98D8E8 30%, #E8F5E9 60%, #C5E1A5 100%)';
+            }
+        }
+        
+        // Initialize stars for night mode
+        function initStars() {
+            stars.length = 0;
+            if (currentTheme === 'night') {
+                for (let i = 0; i < 50; i++) {
+                    stars.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        size: Math.random() * 2 + 0.5,
+                        brightness: Math.random() * 0.5 + 0.5
+                    });
+                }
+            }
+        }
+
+        // Buildings array for background
+        const buildings = [];
+        const buildingWidth = 80;
+        const minBuildingHeight = 150;
+        const maxBuildingHeight = 350;
+
+        // Initialize buildings
+        function initBuildings() {
+            buildings.length = 0;
+            for (let i = 0; i < Math.ceil(canvas.width / buildingWidth) + 2; i++) {
+                buildings.push({
+                    x: i * buildingWidth,
+                    height: Math.random() * (maxBuildingHeight - minBuildingHeight) + minBuildingHeight,
+                    color: getRandomBuildingColor(),
+                    windows: []
+                });
+                // Generate window pattern for each building
+                const windowRows = Math.floor(buildings[i].height / 30);
+                const windowCols = 3;
+                for (let row = 0; row < windowRows; row++) {
+                    for (let col = 0; col < windowCols; col++) {
+                        if (Math.random() > 0.3) { // 70% chance of having a window
+                            buildings[i].windows.push({
+                                x: col * 25 + 10,
+                                y: row * 30 + 10,
+                                lit: Math.random() > 0.5
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Get random building color (elegant shades)
+        function getRandomBuildingColor() {
+            if (currentTheme === 'night') {
+                // Darker colors for night mode
+                const nightColors = [
+                    '#1a1a2e', // Very dark blue-gray
+                    '#16213e', // Dark blue
+                    '#0f3460', // Darker blue
+                    '#2d3748', // Dark gray
+                    '#1a202c', // Very dark
+                    '#2c3e50', // Dark blue-gray
+                    '#34495e', // Darker gray
+                    '#1e3a5f'  // Dark navy
+                ];
+                return nightColors[Math.floor(Math.random() * nightColors.length)];
+            } else {
+                // Day mode colors
+                const dayColors = [
+                    '#708090', // Slate gray
+                    '#778899', // Light slate gray
+                    '#696969', // Dim gray
+                    '#A9A9A9', // Dark gray
+                    '#808080', // Gray
+                    '#C0C0C0', // Silver
+                    '#4682B4', // Steel blue
+                    '#5F9EA0', // Cadet blue
+                    '#778899', // Light slate gray
+                    '#2F4F4F'  // Dark slate gray
+                ];
+                return dayColors[Math.floor(Math.random() * dayColors.length)];
+            }
+        }
+
+        // Draw buildings
+        function drawBuildings() {
+            const scrollSpeed = 0.3; // Slower than pipes for parallax effect
+            
+            // Update building positions
+            buildings.forEach(building => {
+                building.x -= scrollSpeed;
+                
+                // Wrap buildings around
+                if (building.x + buildingWidth < 0) {
+                    building.x = canvas.width;
+                    building.height = Math.random() * (maxBuildingHeight - minBuildingHeight) + minBuildingHeight;
+                    building.color = getRandomBuildingColor();
+                    // Regenerate windows
+                    building.windows = [];
+                    const windowRows = Math.floor(building.height / 30);
+                    const windowCols = 3;
+                    for (let row = 0; row < windowRows; row++) {
+                        for (let col = 0; col < windowCols; col++) {
+                            if (Math.random() > 0.3) {
+                                building.windows.push({
+                                    x: col * 25 + 10,
+                                    y: row * 30 + 10,
+                                    lit: Math.random() > 0.5
+                                });
+                            }
+                        }
+                    }
+                }
+                
+                // Draw building shadow
+                if (currentTheme === 'night') {
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'; // Darker shadow at night
+                } else {
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                }
+                ctx.fillRect(building.x + 3, canvas.height - building.height + 3, buildingWidth, building.height);
+                
+                // Draw building
+                ctx.fillStyle = building.color;
+                ctx.fillRect(building.x, canvas.height - building.height, buildingWidth, building.height);
+                
+                // Draw building outline
+                if (currentTheme === 'night') {
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)'; // Subtle light outline at night
+                } else {
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+                }
+                ctx.lineWidth = 2;
+                ctx.strokeRect(building.x, canvas.height - building.height, buildingWidth, building.height);
+                
+                // Draw windows
+                building.windows.forEach(window => {
+                    if (window.lit) {
+                        if (currentTheme === 'night') {
+                            ctx.fillStyle = '#FFD700'; // Bright golden windows at night
+                            ctx.globalAlpha = 1.0; // More visible at night
+                        } else {
+                            ctx.fillStyle = '#FFD700'; // Golden lit windows
+                            ctx.globalAlpha = 0.8;
+                        }
+                    } else {
+                        if (currentTheme === 'night') {
+                            ctx.fillStyle = '#000000'; // Very dark unlit windows at night
+                            ctx.globalAlpha = 0.8;
+                        } else {
+                            ctx.fillStyle = '#1a1a1a'; // Dark unlit windows
+                            ctx.globalAlpha = 0.6;
+                        }
+                    }
+                    ctx.fillRect(
+                        building.x + window.x,
+                        canvas.height - building.height + window.y,
+                        15,
+                        20
+                    );
+                    // Window outline
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(
+                        building.x + window.x,
+                        canvas.height - building.height + window.y,
+                        15,
+                        20
+                    );
+                });
+                ctx.globalAlpha = 1.0;
+                
+                // Draw building top (roof/antenna details)
+                if (currentTheme === 'night') {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                } else {
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+                }
+                ctx.fillRect(building.x, canvas.height - building.height, buildingWidth, 5);
+                
+                // Add some decorative antennas on taller buildings
+                if (building.height > 250) {
+                    if (currentTheme === 'night') {
+                        ctx.strokeStyle = 'rgba(150, 150, 200, 0.6)';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(building.x + buildingWidth / 2, canvas.height - building.height);
+                        ctx.lineTo(building.x + buildingWidth / 2, canvas.height - building.height - 15);
+                        ctx.stroke();
+                        // Antenna top - brighter at night
+                        ctx.fillStyle = 'rgba(255, 220, 100, 1.0)';
+                    } else {
+                        ctx.strokeStyle = 'rgba(100, 100, 100, 0.8)';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(building.x + buildingWidth / 2, canvas.height - building.height);
+                        ctx.lineTo(building.x + buildingWidth / 2, canvas.height - building.height - 15);
+                        ctx.stroke();
+                        // Antenna top
+                        ctx.fillStyle = 'rgba(255, 200, 0, 0.8)';
+                    }
+                    ctx.beginPath();
+                    ctx.arc(building.x + buildingWidth / 2, canvas.height - building.height - 15, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+        }
+
+        // Initialize game
+        function init() {
+            bird.y = canvas.height / 2;
+            bird.velocity = 0;
+            pipes.length = 0;
+            score = 0;
+            frameCount = 0;
+            gameState = 'start';
+            gameOverDiv.style.display = 'none';
+            birdSelectorDiv.style.display = 'none';
+            difficultySelectorDiv.style.display = 'none';
+            scoreElement.textContent = 'Score: 0';
+            // Apply difficulty settings
+            applyDifficulty();
+            // Update bird properties from selected type
+            bird.color = selectedBirdType.color;
+            bird.width = selectedBirdType.width;
+            bird.height = selectedBirdType.height;
+            // Use selected bird image, or fall back to the loaded birdFaceImage, or null
+            bird.image = birdImages[selectedBirdType.id] || (imageLoaded ? birdFaceImage : null);
+            // Initialize buildings and regenerate colors for current theme
+            initBuildings();
+            // Initialize stars for night mode
+            initStars();
+            // Update theme UI
+            updateThemeUI();
+        }
+
+        // Draw bird
+        function drawBird() {
+            ctx.save();
+            ctx.translate(bird.x + bird.width / 2, bird.y + bird.height / 2);
+            
+            // Rotation based on velocity
+            let rotation = Math.min(bird.velocity * 0.1, Math.PI / 6);
+            ctx.rotate(rotation);
+            
+            // If bird has an image, draw it
+            if (bird.image) {
+                ctx.drawImage(bird.image, -bird.width / 2, -bird.height / 2, bird.width, bird.height);
+            } else {
+                // Draw default bird
+                // Bird body (circle)
+                ctx.fillStyle = bird.color;
+                ctx.beginPath();
+                ctx.ellipse(0, 0, bird.width / 2, bird.height / 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Bird eye
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(5, -5, 6, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(7, -5, 3, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Bird beak
+                ctx.fillStyle = '#FF6B35';
+                ctx.beginPath();
+                ctx.moveTo(bird.width / 2 - 5, 0);
+                ctx.lineTo(bird.width / 2 + 5, -3);
+                ctx.lineTo(bird.width / 2 + 5, 3);
+                ctx.closePath();
+                ctx.fill();
+            }
+            
+            ctx.restore();
+        }
+
+        // Draw pipes
+        function drawPipes() {
+            ctx.fillStyle = '#4CAF50';
+            ctx.strokeStyle = '#2E7D32';
+            ctx.lineWidth = 3;
+            
+            pipes.forEach(pipe => {
+                // Top pipe
+                ctx.fillRect(pipe.x, 0, pipeWidth, pipe.topHeight);
+                ctx.strokeRect(pipe.x, 0, pipeWidth, pipe.topHeight);
+                
+                // Bottom pipe
+                const bottomY = pipe.topHeight + pipeGap;
+                ctx.fillRect(pipe.x, bottomY, pipeWidth, canvas.height - bottomY);
+                ctx.strokeRect(pipe.x, bottomY, pipeWidth, canvas.height - bottomY);
+                
+                // Pipe caps
+                ctx.fillRect(pipe.x - 5, pipe.topHeight - 20, pipeWidth + 10, 20);
+                ctx.fillRect(pipe.x - 5, bottomY, pipeWidth + 10, 20);
+            });
+        }
+
+        // Update bird
+        function updateBird() {
+            if (gameState !== 'playing') return;
+            
+            bird.velocity += bird.gravity;
+            bird.y += bird.velocity;
+            
+            // Boundary check
+            if (bird.y + bird.height > canvas.height) {
+                bird.y = canvas.height - bird.height;
+                gameOver();
+            }
+            if (bird.y < 0) {
+                bird.y = 0;
+                bird.velocity = 0;
+            }
+        }
+
+        // Update pipes
+        function updatePipes() {
+            if (gameState !== 'playing') return;
+            
+            frameCount++;
+            
+            // Add new pipe
+            if (frameCount % pipeSpawnRate === 0) {
+                const minHeight = 50;
+                const maxHeight = canvas.height - pipeGap - minHeight;
+                const topHeight = Math.random() * (maxHeight - minHeight) + minHeight;
+                
+                pipes.push({
+                    x: canvas.width,
+                    topHeight: topHeight,
+                    passed: false
+                });
+            }
+            
+            // Move pipes
+            pipes.forEach(pipe => {
+                pipe.x -= pipeSpeed;
+                
+                // Check collision
+                if (bird.x < pipe.x + pipeWidth &&
+                    bird.x + bird.width > pipe.x &&
+                    (bird.y < pipe.topHeight || bird.y + bird.height > pipe.topHeight + pipeGap)) {
+                    gameOver();
+                }
+                
+                // Score point
+                if (!pipe.passed && pipe.x + pipeWidth < bird.x) {
+                    pipe.passed = true;
+                    score++;
+                    scoreElement.textContent = `Score: ${score}`;
+                    // Earn coins - 1 coin per point
+                    addCoins(1);
+                }
+            });
+            
+            // Remove off-screen pipes
+            while (pipes.length > 0 && pipes[0].x + pipeWidth < 0) {
+                pipes.shift();
+            }
+        }
+
+        // Game loop
+        function gameLoop() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw background elements in order (back to front)
+            drawStars();     // Stars first (furthest back, night mode only)
+            drawBuildings(); // Buildings next
+            drawClouds();    // Clouds in front of buildings
+            
+            if (gameState === 'playing' || gameState === 'gameover') {
+                drawPipes();
+                drawBird();
+                updateBird();
+                updatePipes();
+            } else {
+                // Start screen
+                drawBird();
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('Click to Start!', canvas.width / 2, canvas.height / 2);
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Draw clouds
+        function drawClouds() {
+            if (currentTheme === 'night') {
+                // Darker, barely visible clouds at night
+                ctx.fillStyle = 'rgba(100, 100, 150, 0.2)';
+            } else {
+                // Bright white clouds during day
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            }
+            for (let i = 0; i < 3; i++) {
+                const x = (frameCount * 0.5 + i * 200) % (canvas.width + 100) - 50;
+                const y = 50 + i * 150;
+                drawCloud(x, y);
+            }
+        }
+
+        function drawCloud(x, y) {
+            ctx.beginPath();
+            ctx.arc(x, y, 20, 0, Math.PI * 2);
+            ctx.arc(x + 25, y, 30, 0, Math.PI * 2);
+            ctx.arc(x + 50, y, 20, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // Draw stars for night mode
+        function drawStars() {
+            if (currentTheme === 'night') {
+                ctx.fillStyle = '#FFFFFF';
+                stars.forEach(star => {
+                    ctx.globalAlpha = star.brightness;
+                    ctx.beginPath();
+                    ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    // Twinkle effect
+                    star.brightness += Math.sin(frameCount * 0.1 + star.x) * 0.02;
+                    if (star.brightness > 1) star.brightness = 1;
+                    if (star.brightness < 0.3) star.brightness = 0.3;
+                });
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        // Jump
+        function jump() {
+            if (gameState === 'start') {
+                gameState = 'playing';
+            }
+            if (gameState === 'playing') {
+                bird.velocity = bird.jumpPower;
+            }
+        }
+
+        // Game over
+        function gameOver() {
+            if (gameState === 'gameover') return;
+            
+            gameState = 'gameover';
+            saveHighScore();
+            finalScoreElement.textContent = score;
+            
+            // Award bonus coins based on score (5 coins per 10 points)
+            const bonusCoins = Math.floor(score / 10) * 5;
+            if (bonusCoins > 0) {
+                addCoins(bonusCoins);
+                showMessage(`Bonus: +${bonusCoins} coins!`, 'success');
+            }
+            
+            gameOverDiv.style.display = 'block';
+        }
+
+        // Reset game
+        function resetGame() {
+            init();
+        }
+
+        // Event listeners
+        canvas.addEventListener('click', jump);
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        // Start game
+        loadHighScore();
+        loadCoins();
+        loadUnlockedBirds();
+        loadSelectedDifficulty();
+        loadTheme();
+        loadBirdImages();
+        // Wait a bit for images to load, then create selectors
+        setTimeout(() => {
+            createBirdSelector();
+            createDifficultySelector();
+            loadSelectedBird();
+        }, 100);
+        init();
+        gameLoop();
+    </script>
+</body>
+</html>
